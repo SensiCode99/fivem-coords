@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FiveM Coords Converter — SensiCode99 Tools</title>
+<style>
+:root{--bg:#0b0f17;--panel:#121828;--panel2:#0f1422;--border:#232b42;--text:#e7eaf3;--muted:#8b93a7;--accent:#7c5cff;--accent2:#9d86ff;--bad:#ff5c7a;--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.5}
+.wrap{max-width:820px;margin:0 auto;padding:32px 20px 64px}
+a.back{color:var(--muted);text-decoration:none;font-size:14px}
+a.back:hover{color:var(--accent2)}
+h1{font-size:28px;margin:10px 0 4px}
+.sub{color:var(--muted);margin:0 0 24px}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px}
+label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
+input[type=text]{width:100%;background:var(--panel2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:10px 12px;font-family:var(--mono);font-size:14px}
+input:focus{outline:none;border-color:var(--accent)}
+input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;vertical-align:-3px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:14px 0}
+.half{flex:1;min-width:180px}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;font-size:14px;font-weight:600;cursor:pointer}
+button:hover{filter:brightness(1.12)}
+button.ghost{background:transparent;border:1px solid var(--border);color:var(--text);padding:5px 11px;font-size:12.5px}
+.out{display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:8px 0}
+.out .k{color:var(--muted);font-size:12.5px;min-width:74px;font-family:var(--mono)}
+.out code{font-family:var(--mono);font-size:13.5px;flex:1;word-break:break-all;color:var(--accent2)}
+.status{font-size:14px;min-height:22px;font-family:var(--mono)}
+.status.err{color:var(--bad)}
+.hint{color:var(--muted);font-size:13px;margin-top:10px}
+.hint code{font-family:var(--mono);color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="../">← All tools</a>
+  <h1>📍 FiveM Coords Converter</h1>
+  <p class="sub">Paste a coordinate in almost any format — get clean Lua back. Built for FiveM devs.</p>
+
+  <div class="panel">
+    <label for="input">Coordinate input</label>
+    <input type="text" id="input" placeholder="e.g. vector3(-269.4, -955.3, 31.2) or -269.4, -955.3, 31.2 or {x = -269.4, y = -955.3, z = 31.2}" spellcheck="false">
+    <div class="row">
+      <div class="half">
+        <label for="heading">Heading (optional — for vector4)</label>
+        <input type="text" id="heading" placeholder="e.g. 221.5" spellcheck="false">
+      </div>
+    </div>
+    <div class="row">
+      <button id="btnConvert">Convert</button>
+      <label style="margin:0"><input type="checkbox" id="round4" checked> Round to 4 decimals</label>
+    </div>
+    <div id="status" class="status"></div>
+    <div id="outputs"></div>
+    <p class="hint">Accepted: <code>x, y, z</code> · <code>vector3(x, y, z)</code> · <code>vector4(x, y, z, h)</code> · <code>{x = …, y = …, z = …}</code> · space-separated numbers. A 4th number is treated as the heading.</p>
+  </div>
+</div>
+
+<script>
+function parseCoords(input) {
+  if (input === null || input === undefined) return null;
+  var s = String(input).trim();
+  if (!s) return null;
+  var result = null;
+  // Keyed format: {x = 1, y = 2, z = 3} or x=1, y=2, z=3, h=90
+  if (/(^|[^a-zA-Z])x\s*=/i.test(s) && /(^|[^a-zA-Z])y\s*=/i.test(s) && /(^|[^a-zA-Z])z\s*=/i.test(s)) {
+    var grab = function (key) {
+      var m = s.match(new RegExp('(^|[^a-zA-Z])' + key + '\\s*=\\s*(-?\\d+(?:\\.\\d+)?)', 'i'));
+      return m ? parseFloat(m[2]) : null;
+    };
+    var x = grab('x'), y = grab('y'), z = grab('z');
+    if (x === null || y === null || z === null) return null;
+    result = { x: x, y: y, z: z };
+    var h = grab('h');
+    if (h === null) h = grab('heading');
+    if (h === null) h = grab('w');
+    if (h !== null) result.h = h;
+    return result;
+  }
+  // Plain numbers anywhere in the string: covers "x, y, z", "vector3(x, y, z)", "x y z".
+  // Strip the vector3/vector4 keyword first so its digit isn't read as a coordinate.
+  var nums = s.replace(/vector[34]/gi, '').match(/-?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length < 3) return null;
+  var v = nums.map(function (n) { return parseFloat(n); });
+  result = { x: v[0], y: v[1], z: v[2] };
+  if (v.length >= 4) result.h = v[3];
+  return result;
+}
+function fmtNum(n, round4) {
+  if (round4) {
+    var r = Math.round(n * 10000) / 10000;
+    return String(r);
+  }
+  return String(n);
+}
+function fmtVector3(c, round4) {
+  return 'vector3(' + fmtNum(c.x, round4) + ', ' + fmtNum(c.y, round4) + ', ' + fmtNum(c.z, round4) + ')';
+}
+function fmtVector4(c, heading, round4) {
+  var h = (c.h !== undefined && c.h !== null) ? c.h : heading;
+  if (h === null || h === undefined || h === '') h = 0;
+  return 'vector4(' + fmtNum(c.x, round4) + ', ' + fmtNum(c.y, round4) + ', ' + fmtNum(c.z, round4) + ', ' + fmtNum(Number(h), round4) + ')';
+}
+function fmtTable(c, round4) {
+  return '{ x = ' + fmtNum(c.x, round4) + ', y = ' + fmtNum(c.y, round4) + ', z = ' + fmtNum(c.z, round4) + ' }';
+}
+
+if (typeof document !== 'undefined') {
+  var $ = function (id) { return document.getElementById(id); };
+  function copyText(t) { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t); }
+  function outRow(parent, key, value) {
+    var div = document.createElement('div');
+    div.className = 'out';
+    var k = document.createElement('span'); k.className = 'k'; k.textContent = key;
+    var code = document.createElement('code'); code.textContent = value;
+    var b = document.createElement('button'); b.className = 'ghost'; b.textContent = 'Copy';
+    b.addEventListener('click', function () { copyText(value); b.textContent = 'Copied ✓'; setTimeout(function () { b.textContent = 'Copy'; }, 1200); });
+    div.appendChild(k); div.appendChild(code); div.appendChild(b);
+    parent.appendChild(div);
+  }
+  function convert() {
+    var c = parseCoords($('input').value);
+    var box = $('outputs'); box.innerHTML = '';
+    var st = $('status');
+    if (!c) {
+      st.className = 'status err';
+      st.textContent = '✗ Could not find three numbers (x, y, z) in that input.';
+      return;
+    }
+    st.className = 'status'; st.textContent = '';
+    var r4 = $('round4').checked;
+    var hv = $('heading').value.trim();
+    var heading = hv === '' ? null : Number(hv);
+    outRow(box, 'vector3', fmtVector3(c, r4));
+    outRow(box, 'vector4', fmtVector4(c, heading, r4));
+    outRow(box, 'table', fmtTable(c, r4));
+  }
+  $('btnConvert').addEventListener('click', convert);
+  $('input').addEventListener('input', convert);
+  $('heading').addEventListener('input', convert);
+  $('round4').addEventListener('change', convert);
+  $('input').addEventListener('keydown', function (e) { if (e.key === 'Enter') convert(); });
+}
+</script>
+</body>
+</html>
